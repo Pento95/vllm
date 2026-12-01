@@ -237,6 +237,23 @@ def test_measure_kv_cache_bytes():
         )
         == gib // 2
     )
+    # A fixed amount kept free replaces margin and reserve, floored at the peak
+    # plus the non-torch reserve; an explicit budget still keeps the peak.
+    fixed = dict(
+        requested_memory=20 * gib,
+        transient_peak_bytes=gib,
+        torch_reserve_growth_bytes=2 * gib,
+        non_torch_reserve_bytes=gib // 2,
+        **{**common, "margin_floor_bytes": gib},
+    )
+    assert measure_kv_cache_bytes(keep_free_bytes=2 * gib, **fixed) == 5 * gib
+    assert measure_kv_cache_bytes(keep_free_bytes=0, **fixed) == 11 * gib // 2
+    assert (
+        measure_kv_cache_bytes(
+            keep_free_bytes=gib, **{**fixed, "requested_memory": 8 * gib}
+        )
+        == 4 * gib
+    )
     # The result never goes negative.
     assert measure_kv_cache_bytes(requested_memory=2 * gib, **common) == 0
 
@@ -304,7 +321,9 @@ def test_measured_sizing_caps_torch_memory(monkeypatch):
     vllm_config = SimpleNamespace(
         model_config=SimpleNamespace(multimodal_config=None),
         parallel_config=SimpleNamespace(),
-        cache_config=SimpleNamespace(gpu_memory_utilization=None),
+        cache_config=SimpleNamespace(
+            gpu_memory_utilization=None, kv_cache_keep_free_bytes=None
+        ),
         kv_transfer_config=None,
     )
 
@@ -366,7 +385,9 @@ def test_measured_sizing_warns_when_utilization_withholds_memory(
     vllm_config = SimpleNamespace(
         model_config=SimpleNamespace(multimodal_config=None),
         parallel_config=SimpleNamespace(),
-        cache_config=SimpleNamespace(gpu_memory_utilization=utilization),
+        cache_config=SimpleNamespace(
+            gpu_memory_utilization=utilization, kv_cache_keep_free_bytes=None
+        ),
         kv_transfer_config=None,
     )
 
@@ -427,7 +448,9 @@ def test_measured_sizing_counts_reclaimable_memory_on_integrated_gpu(monkeypatch
     vllm_config = SimpleNamespace(
         model_config=SimpleNamespace(multimodal_config=None),
         parallel_config=SimpleNamespace(),
-        cache_config=SimpleNamespace(gpu_memory_utilization=None),
+        cache_config=SimpleNamespace(
+            gpu_memory_utilization=None, kv_cache_keep_free_bytes=None
+        ),
         kv_transfer_config=None,
     )
     measure = functools.partial(

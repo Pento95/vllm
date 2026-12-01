@@ -53,6 +53,13 @@ Set it below 1.0 only to leave memory for something vLLM doesn't measure:
 - **KV connectors that allocate their own device buffers**, which they do after the
   KV cache is sized (for example the HF3FS connector's copy buffers).
 
+The safety margin is at least 1 GiB (3 GiB on ROCm) on top of the transient memory,
+which on small GPUs can be a large share of the device.
+`--kv-cache-keep-free-bytes` (for example `2G`) sets the memory kept free after warmup
+instead, never less than the transient peak vLLM measured plus what it reserves for
+allocations outside PyTorch. Too small a value runs out of memory under load: check it
+under your heaviest load.
+
 On other platforms (TPU, XPU, CPU and others), and where vLLM falls back to
 estimate-based sizing, `gpu_memory_utilization` still sets the fraction of device memory
 vLLM uses for weights, activations and the KV cache: it defaults to 0.92, and a higher

@@ -864,6 +864,9 @@ def test_human_readable_other_args():
     args = parser.parse_args(["--kv-cache-memory-bytes", "1m"])
     assert args.kv_cache_memory_bytes == 1_000_000
 
+    args = parser.parse_args(["--kv-cache-keep-free-bytes", "2G"])
+    assert args.kv_cache_keep_free_bytes == 2 * 2**30
+
     # Test max_num_batched_tokens (existing human-readable arg)
     args = parser.parse_args(["--max-num-batched-tokens", "1024"])
     assert args.max_num_batched_tokens == 1024

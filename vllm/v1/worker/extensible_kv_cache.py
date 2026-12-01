@@ -606,6 +606,8 @@ def measure_kv_cache_bytes(
     torch_reserve_growth_bytes: int = 0,
     margin_floor_bytes: int = KV_CACHE_MARGIN_FLOOR_BYTES,
     margin_fraction: float = KV_CACHE_MARGIN_FRACTION,
+    keep_free_bytes: int | None = None,
+    non_torch_reserve_bytes: int = KV_CACHE_NON_TORCH_RESERVE_BYTES,
 ) -> int:
     """Bytes the KV cache may occupy given the memory measured after warmup.
 
@@ -616,9 +618,20 @@ def measure_kv_cache_bytes(
     larger of transient_peak_bytes and torch_reserve_growth_bytes is then kept
     free in full. The margin guards physical memory, so it never reduces an
     explicit budget that already leaves that much free.
+
+    keep_free_bytes replaces margin and reserve with one amount kept free off
+    the headroom, never less than transient_peak_bytes plus
+    non_torch_reserve_bytes, so torch keeps room for its peak; the budget still
+    keeps transient_peak_bytes.
     """
     non_kv_used = init_free_memory - free_memory - committed_bytes
     headroom = free_memory + committed_bytes
+    if keep_free_bytes is not None:
+        keep = max(keep_free_bytes, transient_peak_bytes + non_torch_reserve_bytes)
+        available = min(
+            requested_memory - non_kv_used - transient_peak_bytes, headroom - keep
+        )
+        return max(available, 0)
     margin = max(margin_floor_bytes, int(transient_peak_bytes * margin_fraction))
     available = min(requested_memory - non_kv_used, headroom - margin)
     available -= max(transient_peak_bytes, torch_reserve_growth_bytes)
@@ -653,7 +666,10 @@ def measure_kv_cache_blocks(
         transient_peak_bytes=transient_peak,
         torch_reserve_growth_bytes=kv_cache.torch_reserve_growth_bytes,
     )
-    available = measure_kv_cache_bytes(requested_memory=requested_memory, **measured)
+    keep_free = vllm_config.cache_config.kv_cache_keep_free_bytes
+    available = measure_kv_cache_bytes(
+        requested_memory=requested_memory, keep_free_bytes=keep_free, **measured
+    )
     utilization = vllm_config.cache_config.gpu_memory_utilization
     # Explicit values just under 1.0 are mostly habits from estimate-based
     # sizing, which needed that headroom; this sizing measures it instead. Some
@@ -662,7 +678,9 @@ def measure_kv_cache_blocks(
     if utilization is not None and 0.7 < utilization < 1.0:
         # A budget of all memory free at startup is bound by the device alone.
         withheld = (
-            measure_kv_cache_bytes(requested_memory=init_free_memory, **measured)
+            measure_kv_cache_bytes(
+                requested_memory=init_free_memory, keep_free_bytes=keep_free, **measured
+            )
             - available
         )
         if withheld >= 1 << 30:
@@ -704,7 +722,11 @@ def measure_kv_cache_blocks(
         "fit within the requested %s GiB. Torch may reserve up to %s GiB.",
         format_gib(free_memory),
         format_gib(kv_cache.physical_bytes),
-        format_gib(max(transient_peak, kv_cache.torch_reserve_growth_bytes)),
+        format_gib(
+            max(transient_peak, kv_cache.torch_reserve_growth_bytes)
+            if keep_free is None
+            else max(keep_free, transient_peak + KV_CACHE_NON_TORCH_RESERVE_BYTES)
+        ),
         format_gib(transient_peak),
         format_gib(kv_cache.torch_reserve_growth_bytes),
         num_blocks,

@@ -3502,6 +3502,14 @@ class VllmConfig:
                 "a host (e.g. NIXL) fall back to TCP. Transfers across hosts use "
                 "RDMA."
             )
+        if (
+            cache_config.kv_cache_keep_free_bytes is not None
+            and not cache_config.enable_extensible_kv_cache
+        ):
+            logger.warning(
+                "kv_cache_keep_free_bytes only applies to the extensible KV cache, "
+                "which is off: it is ignored."
+            )
 
     def _validate_adaptive_verification(self) -> None:
         spec_config = self.speculative_config
